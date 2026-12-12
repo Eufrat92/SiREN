@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SiREN — Database</title>
+<link rel="stylesheet" href="/shared/styles.css">
+<script src="/shared/theme.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="logo"><svg class="mk" width="24" height="24" viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22v-6a8 8 0 0 1 16 0v6zM3.5 22h21"/><path d="M14 3.5v3M5 7l2 2M23 7l-2 2"/><circle class="d" cx="14" cy="16" r="2" stroke="none"/></svg><span>Si<b>REN</b></span> <span class="mu" style="font-weight:500">Database</span></div>
+  <div class="kpis">
+    <div class="kpi"><b id="cnt">—</b><small>akun</small></div>
+    <div class="kpi"><b id="mcnt">—</b><small>anggota</small></div>
+    <div class="kpi"><b id="vcnt">—</b><small>kendaraan</small></div>
+    <div class="kpi" style="min-width:140px"><small class="mono" id="who"></small></div>
+  </div>
+</header>
+
+<div class="login" id="login">
+  <form class="card" id="loginform">
+    <h2>Login operator</h2>
+    <div class="row"><input id="lu" placeholder="username" autocomplete="username"></div>
+    <div class="row"><input id="lp" type="password" placeholder="password" autocomplete="current-password"></div>
+    <button class="btn go" type="submit">Masuk</button>
+  </form>
+</div>
+
+<main id="app" style="display:none;flex:1;min-height:0;overflow:auto;padding:16px;gap:12px">
+  <div class="box">
+    <h4>Akun login</h4>
+    <div id="accrows" style="display:flex;flex-direction:column;gap:4px"></div>
+    <div class="row" style="margin-top:10px;flex-wrap:wrap">
+      <input id="au" placeholder="username baru" style="min-width:140px">
+      <input id="ap" placeholder="password" style="min-width:140px">
+      <select id="ar"></select>
+      <select id="am"></select>
+      <button class="btn go" id="ba">Tambah akun</button>
+    </div>
+  </div>
+  <div class="box">
+    <h4>Anggota (regu)</h4>
+    <div id="mrows" style="display:flex;flex-direction:column;gap:4px"></div>
+    <div class="row" style="margin-top:10px;flex-wrap:wrap">
+      <input id="mn" placeholder="nama anggota" style="min-width:140px">
+      <select id="mt"></select>
+      <select id="mr"></select>
+      <button class="btn go" id="bm">Tambah anggota</button>
+    </div>
+  </div>
+  <div class="box">
+    <h4>Kendaraan</h4>
+    <div id="vrows" style="display:flex;flex-direction:column;gap:4px"></div>
+    <div class="row" style="margin-top:10px;flex-wrap:wrap">
+      <input id="vn" placeholder="nama kendaraan" style="min-width:140px">
+      <input id="vplate" placeholder="plat (opsional)" style="min-width:120px">
+      <select id="vt"></select>
+      <select id="vteam"></select>
+      <input id="vfuel" type="number" min="0" max="100" value="100" style="width:90px" title="bensin % saat masuk database">
+      <button class="btn go" id="bv">Tambah kendaraan</button>
+    </div>
+  </div>
+</main>
+
+<div id="toast"></div>
+
+<script type="module">
+import { login, loadCredentials, rest, errText } from '/shared/api.js';
+
+const $ = (s) => document.querySelector(s);
+let accs = [], mems = [], teams = [], roles = [], rmem = {}, vehs = [], profiles = [], vtypes = {};
+
+function toast(t) {
+  $('#toast').textContent = t;
+  $('#toast').classList.add('on');
+  setTimeout(() => $('#toast').classList.remove('on'), 2200);
+}
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+function teamName(id) {
+  const t = teams.find((x) => x.id === id);
+  return t ? t.name : id;
+}
+function memberName(id) {
+  const m = mems.find((x) => x.id === id);
+  return m ? `${m.name} (${m.id})` : id;
+}
+
+async function load() {
+  accs = await rest('GET', '/accounts');
+  mems = await rest('GET', '/members');
+  teams = await rest('GET', '/teams');
+  vehs = await rest('GET', '/vehicles');
+  profiles = await rest('GET', '/vehicle-profiles');
+  roles = (await rest('GET', '/config/auth.roles')).value;
+  rmem = (await rest('GET', '/config/roles_member')).value;
+  vtypes = (await rest('GET', '/config/vehicle_types')).value;
+  render();
+}
+
+function render() {
+  $('#cnt').textContent = accs.length;
+  $('#mcnt').textContent = mems.length;
+  $('#vcnt').textContent = vehs.length;
+  $('#accrows').innerHTML = accs.map((a) => `<div class="rw" style="grid-template-columns:1fr 110px 1fr 170px auto">
+    <b>${esc(a.username)}</b>
+    <span class="chip" style="--c:var(--wat)">${esc(a.role)}</span>
+    <span class="mu mono">${a.member_id ? esc(memberName(a.member_id)) : 'tanpa anggota'}</span>
+    <input data-pw="${a.id}" placeholder="password baru">
+    <span class="mini"><button class="btn" data-op="pw" data-id="${a.id}">Simpan</button><button class="btn" data-op="del" data-id="${a.id}">Hapus</button></span>
+  </div>`).join('') || '<div class="mu">tidak ada akun</div>';
+  $('#mrows').innerHTML = mems.map((m) => `<div class="rw" style="grid-template-columns:1fr 1fr 1fr 110px auto">
+    <b>${esc(m.name)}</b>
+    <span class="mu">${esc(teamName(m.team_id))}</span>
+    <span class="mu">${esc(rmem[m.role]?.label ?? m.role ?? '—')}</span>
+    <span class="chip" style="--c:var(--acc)">${esc(m.status)}</span>
+    <button class="btn" data-op="mdel" data-id="${m.id}">Hapus</button>
+  </div>`).join('') || '<div class="mu">tidak ada anggota</div>';
+  $('#vrows').innerHTML = vehs.map((v) => `<div class="rw" style="grid-template-columns:1fr 120px 1fr 1fr 170px auto">
+    <b>${esc(v.name)}</b>
+    <span class="mu mono">${esc(v.plate ?? '—')}</span>
+    <span class="mu">${esc(vtypes[v.vehicle_type]?.label ?? v.vehicle_type)}</span>
+    <span class="mu">${v.team_id ? esc(teamName(v.team_id)) : 'tanpa regu'}</span>
+    <span class="chip" style="--c:${v.fuel_pct <= 20 ? '#e5575f' : 'var(--acc)'}">bensin ${Math.round(v.fuel_pct)}% · ${esc(v.status)}</span>
+    <button class="btn" data-op="vdel" data-id="${v.id}">Hapus</button>
+  </div>`).join('') || '<div class="mu">tidak ada kendaraan</div>';
+  $('#ar').innerHTML = roles.map((r) => `<option value="${esc(r)}">${esc(r)}</option>`).join('');
+  $('#am').innerHTML = '<option value="">tanpa anggota</option>' +
+    mems.map((m) => `<option value="${esc(m.id)}">${esc(m.name)} (${esc(m.id)})</option>`).join('');
+  $('#mt').innerHTML = teams.map((t) => `<option value="${esc(t.id)}">${esc(t.name)} (${esc(t.id)})</option>`).join('');
+  $('#mr').innerHTML = Object.entries(rmem).map(([k, v]) => `<option value="${esc(k)}">${esc(v.label ?? k)}</option>`).join('');
+  $('#vt').innerHTML = Object.entries(vtypes).map(([k, o]) => `<option value="${esc(k)}">${esc(o.label ?? k)}</option>`).join('');
+  $('#vteam').innerHTML = '<option value="">tanpa regu</option>' +
+    teams.map((t) => `<option value="${esc(t.id)}">${esc(t.name)} (${esc(t.id)})</option>`).join('');
+}
+
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-op]');
+  if (!b) return;
+  try {
+    if (b.dataset.op === 'del') {
+      await rest('DELETE', `/accounts/${b.dataset.id}`);
+      toast('akun dihapus');
+      await load();
+    } else if (b.dataset.op === 'pw') {
+      const pw = $(`input[data-pw="${b.dataset.id}"]`)?.value;
+      if (!pw) { toast('isi password baru dulu'); return; }
+      await rest('PATCH', `/accounts/${b.dataset.id}`, { password: pw });
+      toast('password diganti');
+    } else if (b.dataset.op === 'mdel') {
+      await rest('DELETE', `/members/${b.dataset.id}`);
+      toast('anggota dihapus');
+      await load();
+    } else if (b.dataset.op === 'vdel') {
+      await rest('DELETE', `/vehicles/${b.dataset.id}`);
+      toast('kendaraan dihapus');
+      await load();
+    }
+  } catch (err) { toast(errText(err)); }
+});
+
+$('#ba').addEventListener('click', async () => {
+  try {
+    const body = { username: $('#au').value, password: $('#ap').value, role: $('#ar').value };
+    if ($('#am').value) body.member_id = $('#am').value;
+    await rest('POST', '/accounts', body);
+    $('#au').value = $('#ap').value = '';
+    toast('akun dibuat');
+    await load();
+  } catch (err) { toast(errText(err)); }
+});
+
+$('#bm').addEventListener('click', async () => {
+  try {
+    await rest('POST', '/members', { name: $('#mn').value, team_id: $('#mt').value, role: $('#mr').value });
+    $('#mn').value = '';
+    toast('anggota dibuat');
+    await load();
+  } catch (err) { toast(errText(err)); }
+});
+
+$('#bv').addEventListener('click', async () => {
+  if (!$('#vn').value.trim()) { toast('nama kendaraan wajib'); return; }
+  try {
+    const type = $('#vt').value;
+    const fuel = Number($('#vfuel').value);
+    const body = { name: $('#vn').value.trim(), plate: $('#vplate').value.trim() || null,
+      vehicle_type: type, profile_id: profiles.find((p) => p.vehicle_type === type)?.id ?? null,
+      fuel_pct: Number.isFinite(fuel) ? Math.max(0, Math.min(100, fuel)) : 100 };
+    if ($('#vteam').value) body.team_id = $('#vteam').value;
+    await rest('POST', '/vehicles', body);
+    $('#vn').value = $('#vplate').value = '';
+    toast('kendaraan dibuat');
+    await load();
+  } catch (err) { toast(errText(err)); }
+});
+
+async function enter() {
+  const sess = await login('db', $('#lu').value, $('#lp').value);
+  if (sess.role !== 'operator') { toast('halaman ini khusus akun operator'); return; }
+  $('#login').style.display = 'none';
+  $('#app').style.display = 'flex';
+  $('#who').textContent = sess.username;
+  await load();
+}
+
+$('#loginform').addEventListener('submit', (e) => {
+  e.preventDefault();
+  enter().catch((err) => toast(errText(err)));
+});
+
+const cred = loadCredentials();
+if (cred?.app === 'db') { $('#lu').value = cred.username; $('#lp').value = cred.password; }
+</script>
+</body>
+</html>
